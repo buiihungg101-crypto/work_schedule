@@ -190,7 +190,7 @@ function navBar(days) {
         disabled: isCurrentWeek ? true : null,
         'aria-label': isCurrentWeek ? 'Đang ở tuần này' : 'Đi tới tuần này',
         onclick: () => { monday = mondayOf(new Date()); rerender().catch(fail); },
-      }, isCurrentWeek ? 'Đang ở tuần này' : 'Hôm nay'),
+      }, isCurrentWeek ? 'Hiện tại' : 'Quay về'),
       h('button', { 'aria-label': 'Tuần sau', onclick: () => shift(7) }, '›'),
     ),
     datePicker,
