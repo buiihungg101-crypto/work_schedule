@@ -172,7 +172,7 @@ function nodeRow(root, nodes, byId, node, depth, progress, hasVisibleChildren, e
   const mayAddChild = (CHILD_KINDS[node.kind] ?? []).length > 0;
   const parentNode = byId.get(node.parent_id) ?? null;
   const openEdit = () => openNodeForm(root, { node, nodes, parentNode });
-  cconst addChild = () => openNodeForm(root, { parentId: node.id, parentNode: node, nodes });
+  const addChild = () => openNodeForm(root, { parentId: node.id, parentNode: node, nodes });
   const editAction = () => h('button', {
     type: 'button',
     class: 'ghost',
