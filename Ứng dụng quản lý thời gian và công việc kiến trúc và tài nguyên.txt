@@ -1,0 +1,108 @@
+Ứng dụng quản lý thời gian và công việc: kiến trúc và tài nguyên
+
+Dec 13, 2026 · @Bùi Tuấn Hùng
+
+Tổng quan
+
+Ứng dụng quản lý thời gian và công việc cho một người dùng, chạy trên iPhone và Windows qua trình duyệt dưới dạng PWA. Ứng dụng gồm bốn phần:
+
+- Lịch tuần: lưới thời khóa biểu theo buổi. Mỗi công việc có giờ bắt đầu và giờ dự kiến kết thúc.
+- Lịch tháng và năm: ghi sự kiện cần nhớ, nhắc trước 2–3 ngày và nhắc mỗi ngày trong khoảng đó.
+- Roadmap: cây học tập gồm dự án, khóa học và bài học. Tiến độ tính theo số bài đã xong.
+- Ghi chú: giao diện kiểu Apple Notes, có thư mục, ghim và checklist.
+
+Nhắc lên lịch tuần, báo cáo cuối tuần và các thông báo đều chạy từ backend Supabase, nên hoạt động khi app đã đóng.
+
+Kiến trúc tổng thể
+
+Hai thiết bị dùng chung một backend Supabase. Khi app đóng, Supabase kích hoạt hàm gửi thông báo qua Apple hoặc Google.
+
+[embedded content: luồng dữ liệu và thông báo · 7 thành phần]
+
+Trên iPhone, app chạy trong Safari sau khi được thêm vào màn hình chính. Trên Windows, app chạy trong Chrome hoặc Edge.
+
+Mô hình dữ liệu
+
+Dữ liệu chia thành các bảng theo chức năng. Mỗi bảng có khóa chính và thời gian tạo.
+
+| Bảng | Nội dung chính |
+| weekly_tasks | Ngày, giờ bắt đầu, giờ dự kiến kết thúc, buổi, roadmap_node_id (có thể trống), trạng thái, ghi chú |
+| events | Ngày, tên sự kiện, ghi chú, số ngày nhắc trước (2 hoặc 3) |
+| roadmap_nodes | parent_id để tạo cây, loại (dự án, khóa học, bài học), tên, thời gian ước tính, trạng thái, thứ tự |
+| notes, folders | Nội dung ghi chú, thư mục, ghim, thời gian sửa |
+| weekly_reports | Bản chụp báo cáo mỗi tuần, không đổi khi dữ liệu gốc thay đổi |
+| reminder_settings | Giờ nhắc lên lịch tuần, số lần nhắc lại, giờ tổng hợp buổi sáng |
+| push_subscriptions | Thông tin đăng ký nhận thông báo của từng thiết bị |
+
+Buổi được tính từ giờ bắt đầu: sáng, trưa, chiều, tối, đêm. Người dùng có thể đổi thủ công. Trạng thái công việc gồm Đã lên lịch, Đang làm, Xong, Chờ xác nhận, Dời và Bỏ lỡ. Tách "Chờ xác nhận" khỏi "Bỏ lỡ" để không ghi sai khi chỉ quên bấm.
+
+Luồng hoạt động chính
+
+Bốn luồng chạy độc lập nhưng dùng chung dữ liệu.
+
+1. Nhắc lên lịch tuần: đến giờ đã đặt vào cuối tuần, app kiểm tra tuần sau đã được xác nhận chưa. Nếu chưa, app gửi thông báo và lặp lại theo khoảng đã chọn. Bấm "Đã lên lịch tuần sau" để dừng các lần nhắc.
+2. Nhắc sự kiện: mỗi sáng, app tìm các sự kiện có ngày nằm trong khoảng từ D − N đến D rồi gửi một thông báo cho mỗi sự kiện.
+3. Công việc quá giờ: khi đến giờ kết thúc dự kiến mà chưa xác nhận, app hỏi lại. Sau 30 phút không trả lời, công việc chuyển sang Chờ xác nhận.
+4. Báo cáo cuối tuần: vào giờ đã đặt, app tính số liệu tuần vừa qua và lưu thành một bản chụp.
+
+Khi thêm công việc, app hiển thị thẻ xem trước trên lưới. Nếu thẻ trùng giờ với việc khác, thẻ chuyển sang màu đỏ.
+
+Thông báo và lịch nhắc
+
+Mỗi loại thông báo có một thời điểm và một nội dung cố định.
+
+| Loại | Thời điểm | Nội dung |
+| Lên lịch tuần | Giờ đã đặt vào cuối tuần, lặp lại theo khoảng đã chọn | Nhắc xác nhận lịch tuần sau |
+| Sự kiện | Mỗi ngày trong khoảng nhắc, vào giờ đã đặt | Tên sự kiện và ghi chú |
+| Đến giờ việc | Giờ kết thúc dự kiến | Hỏi việc đã xong chưa |
+| Nhắc lại việc | 30 phút sau | Hỏi lại một lần |
+| Tổng hợp buổi sáng | Giờ đã đặt | Việc và sự kiện trong ngày |
+| Tổng hợp buổi tối | 21:00 | Các việc đang chờ xác nhận |
+| Báo cáo cuối tuần | Chủ nhật, giờ đã đặt | Một dòng tóm tắt, bấm để mở báo cáo |
+
+Web Push chỉ hoạt động sau khi app được thêm vào màn hình chính trên iPhone và người dùng bật thông báo. Trên iPhone, nút hành động trong thông báo có thể không hiện, nên bấm vào thông báo sẽ mở thẳng màn hình xác nhận.
+
+Roadmap, báo cáo và ghi chú
+
+- Roadmap: cấu trúc dự án, khóa học, chương và bài học. Tiến độ tổng thể là số bài đã xong trên tổng số bài. Việc ngoài roadmap không ảnh hưởng đến con số này.
+- Liên kết: mỗi công việc trong tuần có thể gắn một bài học. Bài học chỉ chuyển sang Xong khi công việc liên kết được đánh dấu Xong.
+- Báo cáo cuối tuần: gồm tỷ lệ việc hoàn thành, giờ thực tế so với dự kiến, tiến độ roadmap và các việc bỏ lỡ. Báo cáo được lưu thành một bản chụp.
+- Ghi chú: giao diện kiểu Apple Notes, gồm thư mục bên trái, danh sách ghi chú ở giữa và nội dung bên phải. Có ghim, tìm kiếm, checklist và sắp xếp theo thời gian sửa. Ghi chú vẫn mở được khi offline nhờ IndexedDB.
+
+Tài nguyên sử dụng
+
+Toàn bộ tài nguyên dùng được miễn phí cho một người dùng.
+
+| Tài nguyên | Vai trò | Ghi chú |
+| Supabase | Database Postgres, Auth, Realtime, Edge Functions, pg_cron | Gói miễn phí, tối đa 2 project hoạt động, tạm dừng sau khoảng 7 ngày không hoạt động |
+| GitHub Pages, Netlify hoặc Vercel | Host PWA qua HTTPS | Gói miễn phí đủ cho một người dùng. Kiểm tra điều kiện với repo riêng |
+| Thư viện web-push | Gửi Web Push từ Edge Function | Mã nguồn mở, cần khóa VAPID |
+| Node.js | Tạo khóa VAPID, chạy Supabase CLI | Miễn phí |
+| Supabase CLI | Triển khai Edge Function | Miễn phí |
+| Service Worker | Nhận và hiển thị thông báo khi app đóng | Có sẵn trong trình duyệt |
+| IndexedDB | Lưu bản sao offline trên thiết bị | Có sẵn trong trình duyệt |
+| Tiptap hoặc editor Markdown | Soạn ghi chú dạng rich text | Mã nguồn mở |
+
+Giới hạn gói miễn phí có thể thay đổi. Kiểm tra trên trang chính thức trước khi triển khai.
+
+Giới hạn và chi phí
+
+Chi phí là 0 đồng nếu chỉ dùng cho một người và lượng dữ liệu nhỏ.
+
+- Thông báo khi đóng app chỉ hoạt động trên iOS 16.4 trở lên, và sau khi app đã được thêm vào màn hình chính.
+- Độ trễ thông báo khi app đóng là vài giây đến vài phút. Apple có thể gom hoặc trì hoãn, và chế độ Focus sẽ ẩn thông báo.
+- Không có quyền truy cập file hệ thống, Bluetooth hay chạy nền như app native.
+- Project Supabase miễn phí tạm dừng sau khoảng 7 ngày không hoạt động. Cần một lịch gọi API hằng tuần nếu dùng ít.
+- Không có thông báo native miễn phí trên iOS, vì APNs cần tài khoản Apple Developer trả phí khoảng 99 USD mỗi năm.
+
+Lộ trình triển khai
+
+1. Nền tảng: tạo project Supabase, các bảng dữ liệu, đăng nhập bằng email, khóa VAPID và khung PWA chạy được trên iPhone và Windows.
+2. Lịch tuần: lưới theo buổi, thêm, sửa, xóa công việc, kiểm tra trùng giờ và tự tính buổi.
+3. Thông báo: Web Push, nhắc lên lịch tuần, tổng hợp buổi sáng và nhắc công việc quá giờ.
+4. Lịch tháng và năm: sự kiện, nhắc trước 2–3 ngày và nhắc mỗi ngày trong khoảng đó.
+5. Ghi chú: thư mục, ghim, checklist, tìm kiếm và dùng được offline.
+6. Roadmap: cây dự án, khóa học, bài học, liên kết với công việc và tiến độ theo số bài.
+7. Báo cáo cuối tuần: tổng hợp tuần, so sánh với tuần trước.
+
+Bước 3 phụ thuộc nhiều vào hành vi của Apple, nên nên thử với iPhone thật ngay sau bước 1.
