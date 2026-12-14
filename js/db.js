@@ -52,7 +52,7 @@ export const deleteEvent = (id) => unwrap(
 
 // ---------- Roadmap ----------
 export const listRoadmapNodes = () => unwrap(
-  supabase.from('roadmap_nodes').select('*').order('sort_order').order('title'),
+  supabase.from('roadmap_nodes').select('*').order('created_at', { ascending: true }),
 );
 export const createRoadmapNode = (payload) => unwrap(
   supabase.from('roadmap_nodes').insert(payload).select().single(),
