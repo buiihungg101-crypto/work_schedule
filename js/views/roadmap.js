@@ -2,7 +2,7 @@
 import {
   listRoadmapNodes, createRoadmapNode, updateRoadmapNode, deleteRoadmapNode,
 } from '../db.js';
-import { h, field, openModal, closeModal, toast, fail, confirmDialog } from '../ui.js';
+import { h, field, openModal, closeModal, toast, fail, confirmDialog, selectPicker } from '../ui.js';
 import { ROOT, buildChildren, indexById, summarize } from '../utils/roadmap.js';
 
 const KIND_LABEL = { project: 'Dự án', course: 'Khóa học', chapter: 'Chương', lesson: 'Bài học' };
@@ -288,17 +288,21 @@ function suggestedKinds(parentNode, node, nodes) {
 
 function openNodeForm(root, { node = null, parentId = null, parentNode = null, nodes = [] } = {}) {
   const suggestion = suggestedKinds(parentNode, node, nodes);
+  const kindPicker = selectPicker({
+    value: suggestion.suggested,
+    options: Object.fromEntries(suggestion.kinds.map((kind) => [kind, KIND_LABEL[kind]])),
+    label: 'Loại',
+  });
+  const statusPicker = selectPicker({
+    value: node?.status ?? 'todo',
+    options: STATUS_LABEL,
+    label: 'Trạng thái',
+  });
   const f = {
-    kind: h('select', {}, suggestion.kinds.map((value) => h('option', {
-      value,
-      selected: suggestion.suggested === value ? true : null,
-    }, KIND_LABEL[value]))),
+    kind: kindPicker.input,
     title: h('input', { type: 'text', value: node?.title ?? '', required: true, placeholder: 'Tên' }),
     minutes: h('input', { type: 'number', min: '0', step: '1', value: node?.estimated_minutes ?? '', placeholder: 'Ví dụ: 90' }),
-    status: h('select', {}, Object.entries(STATUS_LABEL).map(([value, text]) => h('option', {
-      value,
-      selected: (node?.status ?? 'todo') === value ? true : null,
-    }, text))),
+    status: statusPicker.input,
   };
   const parentKind = suggestion.parent?.kind;
   const kindHint = parentKind
@@ -337,7 +341,7 @@ function openNodeForm(root, { node = null, parentId = null, parentNode = null, n
       if (addAnother) {
         f.title.value = '';
         f.minutes.value = '';
-        f.status.value = 'todo';
+        statusPicker.setValue('todo');
         toast('Đã lưu bài học. Có thể nhập bài tiếp theo.');
         await redraw(root);
         f.title.focus();
@@ -353,11 +357,11 @@ function openNodeForm(root, { node = null, parentId = null, parentNode = null, n
 
   openModal(h('form', { class: 'form', onsubmit: (event) => save(event) },
     h('h2', {}, node ? 'Sửa mục' : 'Mục mới'),
-    field('Loại', f.kind),
+    field('Loại', kindPicker.control),
     h('small', { class: 'muted roadmap-kind-hint' }, kindHint),
     field('Tên', f.title),
     field('Thời gian ước tính (phút)', f.minutes),
-    field('Trạng thái', f.status),
+    field('Trạng thái', statusPicker.control),
     h('div', { class: 'actions' },
       canAddAnother
         ? h('button', {

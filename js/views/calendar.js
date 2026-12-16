@@ -258,9 +258,10 @@ function monthItem(entry) {
     }, `Sự kiện · ${entry.item.title}`);
   }
   const category = entry.item.category ?? 'other';
+  const overnightLabel = entry.item.end_time < entry.item.start_time ? ' (+1 ngày)' : '';
   return h('div', {
     class: `day-event day-task category-${category}`,
-    title: `Công việc ${entry.item.start_time.slice(0, 5)}–${entry.item.end_time.slice(0, 5)} · ${entry.item.title}`,
+    title: `Công việc ${entry.item.start_time.slice(0, 5)}–${entry.item.end_time.slice(0, 5)}${overnightLabel} · ${entry.item.title}`,
   }, `${entry.item.start_time.slice(0, 5)} · ${entry.item.title}`);
 }
 
@@ -295,7 +296,9 @@ function dayPanel(root, key, eventsByDay, tasksByDay) {
         class: `calendar-panel-item task-item category-${task.category ?? 'other'}`,
       },
         h('strong', {}, task.title),
-        h('small', {}, `${task.start_time.slice(0, 5)}–${task.end_time.slice(0, 5)} · ${TASK_CATEGORY_LABEL[task.category] ?? 'Khác'}`),
+        h('small', {}, `${task.start_time.slice(0, 5)}–${task.end_time.slice(0, 5)}`
+          + `${task.end_time < task.start_time ? ' · qua ngày hôm sau' : ''}`
+          + ` · ${TASK_CATEGORY_LABEL[task.category] ?? 'Khác'}`),
       )),
     )
     : h('p', { class: 'calendar-no-items' }, 'Không có công việc được lên lịch.');

@@ -30,6 +30,17 @@ async function show(name, { clear = false } = {}) {
     settings.discardUnsavedChanges();
   }
   if (clear) settings.discardUnsavedChanges();
+  if (view !== 'auth') {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('view') !== view) {
+      url.searchParams.set('view', view);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    }
+  }
   currentView = view;
   setActiveTab(view);
   const version = ++renderVersion;

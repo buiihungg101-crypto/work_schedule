@@ -1,6 +1,15 @@
 import {
-  PARTS, addDays, fromISODate, partOfDay, timeToMin, toISODate,
+  PARTS, addDays, durationMinutesBetween, fromISODate, partOfDay, timeToMin, toISODate,
 } from './time.js';
+
+export function taskTimeRange(task) {
+  const dateStart = Date.parse(`${task.task_date}T00:00:00Z`) / 60_000;
+  const start = dateStart + timeToMin(task.start_time);
+  return {
+    start,
+    end: start + durationMinutesBetween(task.start_time, task.end_time),
+  };
+}
 
 export function activeScheduleTasks(tasks) {
   return tasks.filter((task) => task.status !== 'cancelled' && task.status !== 'rescheduled');
@@ -38,7 +47,7 @@ export function groupTasksByStartingPart(tasks) {
 
 export function taskSegmentsByPart(task) {
   const clockStart = timeToMin(task.start_time);
-  const clockEnd = timeToMin(task.end_time);
+  const clockEnd = clockStart + durationMinutesBetween(task.start_time, task.end_time);
 
   return PARTS.flatMap((part, partIndex) => {
     const overnightOffset = part.key === 'dem' && clockStart < 5 * 60 ? 1440 : 0;

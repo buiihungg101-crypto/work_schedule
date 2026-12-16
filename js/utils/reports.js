@@ -1,4 +1,4 @@
-import { timeToMin } from './time.js';
+import { durationMinutesBetween } from './time.js';
 
 const numberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const CATEGORY_KEYS = ['study', 'work', 'family', 'roadmap', 'other'];
@@ -47,7 +47,7 @@ export function categoryMinutes(tasks) {
   for (const task of tasks) {
     if (task.status !== 'done') continue;
     const category = CATEGORY_KEYS.includes(task.category) ? task.category : 'other';
-    const plannedMinutes = timeToMin(task.end_time) - timeToMin(task.start_time);
+    const plannedMinutes = durationMinutesBetween(task.start_time, task.end_time);
     totals[category] += Number(task.actual_minutes ?? plannedMinutes);
   }
   return totals;

@@ -201,12 +201,14 @@ async function runForUser(s: Settings, subs: Sub[], now: Now): Promise<string[]>
 
   // 4. Đến giờ kết thúc công việc
   const { data: running } = await db.from('weekly_tasks')
-    .select('id, title, end_time')
+    .select('id, title, task_date, start_time, end_time')
     .eq('user_id', s.user_id)
-    .eq('task_date', now.date)
+    .gte('task_date', addDays(now.date, -1))
+    .lte('task_date', now.date)
     .in('status', ['planned', 'in_progress']);
   for (const t of running ?? []) {
-    if (toMin(t.end_time) > now.minutes) continue;
+    const endDate = t.end_time < t.start_time ? addDays(t.task_date, 1) : t.task_date;
+    if (endDate > now.date || (endDate === now.date && toMin(t.end_time) > now.minutes)) continue;
     if (!(await claim(s.user_id, `task-end:${t.id}`))) continue;
     await db.from('weekly_tasks')
       .update({ status: 'awaiting_confirm', end_notified_at: now.iso })
@@ -253,7 +255,8 @@ async function runForUser(s: Settings, subs: Sub[], now: Now): Promise<string[]>
     const { count } = await db.from('weekly_tasks')
       .select('id', { count: 'exact', head: true })
       .eq('user_id', s.user_id)
-      .eq('task_date', now.date)
+      .gte('task_date', addDays(now.date, -1))
+      .lte('task_date', now.date)
       .eq('status', 'awaiting_confirm');
     if ((count ?? 0) > 0) {
       await notify(`evening:${now.date}`, {

@@ -44,6 +44,10 @@ export function timeToMin(t) {
   return h * 60 + m;
 }
 
+export function durationMinutesBetween(start, end) {
+  return (timeToMin(end) - timeToMin(start) + 1440) % 1440;
+}
+
 export const isValidTime24 = (value) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
 export function normalizeTimeInput(value) {

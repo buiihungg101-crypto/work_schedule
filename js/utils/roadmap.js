@@ -3,7 +3,7 @@
 
 export const ROOT = 'root';
 
-// Map: parent_id (hoặc ROOT) → danh sách con đã sắp xếp.
+// Map: parent_id (hoặc ROOT) → danh sách con theo thứ tự tạo.
 export function buildChildren(nodes) {
   const map = new Map();
   for (const n of nodes) {
@@ -12,7 +12,13 @@ export function buildChildren(nodes) {
     map.get(key).push(n);
   }
   for (const list of map.values()) {
-    list.sort((a, b) => a.sort_order - b.sort_order || a.title.localeCompare(b.title, 'vi'));
+    list.sort((a, b) => {
+      const aCreatedAt = Date.parse(a.created_at);
+      const bCreatedAt = Date.parse(b.created_at);
+      return Number.isFinite(aCreatedAt) && Number.isFinite(bCreatedAt)
+        ? aCreatedAt - bCreatedAt
+        : 0;
+    });
   }
   return map;
 }

@@ -6,6 +6,7 @@ let activeDatePicker = null;
 let datePickerListenersBound = false;
 let activeRoadmapPicker = null;
 let roadmapPickerListenersBound = false;
+let activeSelectPicker = null;
 let appDialogQueue = Promise.resolve();
 
 // h('div', { class: 'x', onclick: fn }, child1, [child2, child3])
@@ -29,6 +30,135 @@ export function h(tag, props = {}, ...children) {
 // Nhãn bao quanh một control: field('Ngày', input)
 export function field(text, control) {
   return h('label', {}, h('span', {}, text), control);
+}
+
+export function selectPicker({ value, options, label, fallbackValue = Object.keys(options)[0] }) {
+  const optionEntries = Object.entries(options);
+  let selectedValue = Object.hasOwn(options, value) ? value : fallbackValue;
+  const input = h('input', { type: 'hidden', value: selectedValue });
+  const currentLabel = h('span', { class: 'category-select-label' });
+  const arrow = h('span', { class: 'category-select-arrow', 'aria-hidden': 'true' });
+  const optionButtons = [];
+  let isOpen = false;
+  let outsidePointerDown = null;
+  const id = `select-picker-${Math.random().toString(36).slice(2)}`;
+  const list = h('div', {
+    id: `${id}-options`,
+    class: 'category-select-options hidden',
+    role: 'listbox',
+    'aria-label': `Chọn ${label.toLocaleLowerCase('vi')}`,
+  }, optionEntries.map(([optionValue, optionLabel]) => {
+    const option = h('button', {
+      type: 'button',
+      class: `category-select-option${optionValue === selectedValue ? ' selected' : ''}`,
+      'data-value': optionValue,
+      role: 'option',
+      'aria-selected': String(optionValue === selectedValue),
+      tabindex: '-1',
+    }, optionLabel);
+    option.addEventListener('click', () => choose(optionValue));
+    optionButtons.push(option);
+    return option;
+  }));
+  const trigger = h('button', {
+    type: 'button',
+    class: 'category-select-trigger',
+    role: 'combobox',
+    'aria-label': label,
+    'aria-haspopup': 'listbox',
+    'aria-expanded': 'false',
+    'aria-controls': `${id}-options`,
+    onclick: () => (isOpen ? close() : open()),
+  },
+  h('span', { class: 'category-select-current' }, currentLabel),
+  arrow);
+  const menu = h('div', { class: 'category-select-menu hidden' }, list);
+  const control = h('div', { class: 'category-select' }, input, trigger, menu);
+
+  const updateSelection = () => {
+    input.value = selectedValue;
+    currentLabel.textContent = options[selectedValue];
+    trigger.setAttribute('aria-label', `${label}: ${options[selectedValue]}`);
+    optionButtons.forEach((option) => {
+      const selected = option.dataset.value === selectedValue;
+      option.classList.toggle('selected', selected);
+      option.setAttribute('aria-selected', String(selected));
+    });
+  };
+  const setValue = (optionValue) => {
+    if (!Object.hasOwn(options, optionValue)) {
+      throw new RangeError(`Giá trị không hợp lệ cho ${label}.`);
+    }
+    selectedValue = optionValue;
+    updateSelection();
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const close = (restoreFocus = false) => {
+    if (!isOpen) return;
+    isOpen = false;
+    menu.classList.add('hidden');
+    list.classList.add('hidden');
+    trigger.setAttribute('aria-expanded', 'false');
+    if (outsidePointerDown) {
+      document.removeEventListener('pointerdown', outsidePointerDown, true);
+      outsidePointerDown = null;
+    }
+    if (activeSelectPicker?.root === control) activeSelectPicker = null;
+    if (restoreFocus) trigger.focus();
+  };
+  const open = () => {
+    activeSelectPicker?.close();
+    isOpen = true;
+    menu.classList.remove('hidden');
+    list.classList.remove('hidden');
+    trigger.setAttribute('aria-expanded', 'true');
+    activeSelectPicker = { root: control, close };
+    outsidePointerDown = (event) => {
+      if (!control.contains(event.target)) close();
+    };
+    document.addEventListener('pointerdown', outsidePointerDown, true);
+    optionButtons.find((option) => option.dataset.value === selectedValue)?.focus();
+  };
+  function choose(optionValue) {
+    setValue(optionValue);
+    close(true);
+  }
+
+  control.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && isOpen) {
+      event.preventDefault();
+      close(true);
+      return;
+    }
+    if (event.target === trigger && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      if (!isOpen) open();
+      return;
+    }
+    const index = optionButtons.indexOf(event.target);
+    if (index < 0) return;
+    let nextIndex = index;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      nextIndex = Math.min(index + 1, optionButtons.length - 1);
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      nextIndex = Math.max(index - 1, 0);
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = optionButtons.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    optionButtons[nextIndex]?.focus();
+  });
+  control.addEventListener('focusout', () => {
+    setTimeout(() => {
+      if (!control.contains(document.activeElement)) close();
+    }, 0);
+  });
+  updateSelection();
+  return { input, control, setValue };
 }
 
 function showAppDialog({
@@ -407,7 +537,7 @@ export function roadmapPicker(nodes, selectedId = '') {
     select,
     h('div', { class: 'roadmap-picker-control' },
       input,
-      h('span', { class: 'roadmap-picker-icon', 'aria-hidden': 'true' }, '⌄'),
+      h('span', { class: 'roadmap-picker-icon', 'aria-hidden': 'true' }),
     ),
     selectedSummary,
     panel,

@@ -5,8 +5,10 @@ import {
   activeScheduleTasks,
   copyTasksToWeek,
   groupTasksByStartingPart,
+  taskTimeRange,
   taskSegmentsByPart,
 } from '../js/utils/week-planner.js';
+import { overlapsRange } from '../js/utils/time.js';
 
 const task = (overrides) => ({
   id: 'task-1',
@@ -105,4 +107,35 @@ test('taskSegmentsByPart continues overnight tasks into the morning part', () =>
     { partIndex: 0, start: 300, end: 360, continued: true },
     { partIndex: 4, start: 1680, end: 1740, continued: false },
   ]);
+});
+
+test('taskSegmentsByPart lays out a task that ends after midnight in the night row', () => {
+  assert.deepEqual(taskSegmentsByPart(
+    task({ start_time: '22:00', end_time: '02:00' }),
+  ), [
+    { partIndex: 4, start: 1320, end: 1560, continued: false },
+  ]);
+});
+
+test('taskTimeRange places overnight tasks on the following calendar day', () => {
+  const overnight = task({
+    task_date: '2026-12-17',
+    start_time: '22:00',
+    end_time: '02:00',
+  });
+  const nextMorning = task({
+    task_date: '2026-12-18',
+    start_time: '01:00',
+    end_time: '03:00',
+  });
+  const overnightRange = taskTimeRange(overnight);
+  const morningRange = taskTimeRange(nextMorning);
+
+  assert.equal(overnightRange.end - overnightRange.start, 240);
+  assert.ok(overlapsRange(overnightRange, morningRange));
+  assert.equal(overlapsRange(overnightRange, taskTimeRange({
+    task_date: '2026-12-18',
+    start_time: '02:00',
+    end_time: '03:00',
+  })), false);
 });

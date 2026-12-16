@@ -26,10 +26,11 @@ test('live category totals use actual time or planned duration for completed tas
   assert.deepEqual(categoryMinutes([
     { status: 'done', category: 'study', start_time: '09:00', end_time: '10:00', actual_minutes: 35 },
     { status: 'done', category: 'work', start_time: '10:00', end_time: '11:30', actual_minutes: null },
+    { status: 'done', category: 'study', start_time: '22:00', end_time: '02:00', actual_minutes: null },
     { status: 'planned', category: 'family', start_time: '12:00', end_time: '13:00', actual_minutes: 50 },
     { status: 'done', category: 'unexpected', start_time: '14:00', end_time: '14:45', actual_minutes: null },
   ]), {
-    study: 35,
+    study: 275,
     work: 90,
     family: 0,
     roadmap: 0,

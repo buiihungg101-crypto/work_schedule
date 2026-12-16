@@ -1,108 +1,86 @@
-Ứng dụng quản lý thời gian và công việc: kiến trúc và tài nguyên
+Ứng dụng quản lý thời gian và công việc
+Kiến trúc, luồng hoạt động và tài nguyên
 
-Dec 13, 2026 · @Bùi Tuấn Hùng
+Cập nhật: 16-12-2026
 
-Tổng quan
+TỔNG QUAN
 
-Ứng dụng quản lý thời gian và công việc cho một người dùng, chạy trên iPhone và Windows qua trình duyệt dưới dạng PWA. Ứng dụng gồm bốn phần:
+Ứng dụng là PWA tiếng Việt dành cho người dùng đã đăng nhập. Frontend tĩnh dùng HTML, CSS và JavaScript ES modules; Supabase cung cấp Auth, Postgres, Row Level Security (RLS), Realtime và RPC. Edge Function send-reminders chạy nền theo lịch pg_cron để xử lý Web Push và tạo báo cáo tuần. Source không có bước build.
 
-- Lịch tuần: lưới thời khóa biểu theo buổi. Mỗi công việc có giờ bắt đầu và giờ dự kiến kết thúc.
-- Lịch tháng và năm: ghi sự kiện cần nhớ, nhắc trước 2–3 ngày và nhắc mỗi ngày trong khoảng đó.
-- Roadmap: cây học tập gồm dự án, khóa học và bài học. Tiến độ tính theo số bài đã xong.
-- Ghi chú: giao diện kiểu Apple Notes, có thư mục, ghim và checklist.
+KIẾN TRÚC
 
-Nhắc lên lịch tuần, báo cáo cuối tuần và các thông báo đều chạy từ backend Supabase, nên hoạt động khi app đã đóng.
+- index.html: khung trang, điều hướng, vùng view, modal và toast.
+- js/app.js: khởi tạo, kiểm tra phiên đăng nhập, router view và Realtime.
+- js/db.js: các truy vấn Supabase dùng chung cho view.
+- js/views/: đăng nhập, lịch tuần, lịch tháng/năm, roadmap, ghi chú, báo cáo, cài đặt.
+- js/utils/: tính ngày giờ, chia lịch theo buổi, cây roadmap và dữ liệu báo cáo.
+- css/styles.css: theme, layout responsive và trạng thái giao diện.
+- js/push.js và sw.js: đăng ký service worker/subscription, cache app shell và nhận Web Push.
+- supabase/migrations/: schema, policy, trigger và RPC, theo thứ tự 001–012.
+- supabase/functions/send-reminders/index.ts: xử lý nền, sử dụng service role chỉ ở server.
+- tests/: unit tests cho một số hàm tiện ích; chưa có kiểm thử tích hợp cho backend hoặc view.
 
-Kiến trúc tổng thể
+LUỒNG KHỞI ĐỘNG VÀ ĐIỀU HƯỚNG
 
-Hai thiết bị dùng chung một backend Supabase. Khi app đóng, Supabase kích hoạt hàm gửi thông báo qua Apple hoặc Google.
+1. Trình duyệt tải index.html và js/app.js.
+2. Ứng dụng áp dụng theme ban đầu, đăng ký service worker, lấy phiên Supabase và gắn các sự kiện giao diện.
+3. Nếu chưa đăng nhập, hiển thị trang đăng nhập email/mật khẩu hoặc gửi magic link. Nếu đã đăng nhập, ứng dụng tạo cài đặt mặc định khi thiếu, áp dụng theme tài khoản và mở view theo tham số ?view= (mặc định là tuần).
+4. Chuyển tab dùng router. Nội dung hiện tại được giữ trong lúc view mới tải; khi render lỗi, lỗi được báo và nội dung cũ được khôi phục.
+5. Sau đăng nhập, Realtime theo dõi weekly_tasks, events và roadmap_nodes. Khi các bảng này thay đổi, view đang mở được render lại sau một khoảng debounce. Notes, reports và settings tải lại khi mở view.
 
-[embedded content: luồng dữ liệu và thông báo · 7 thành phần]
+LUỒNG NGHIỆP VỤ
 
-Trên iPhone, app chạy trong Safari sau khi được thêm vào màn hình chính. Trên Windows, app chạy trong Chrome hoặc Edge.
+Lịch tuần và công việc
+- Tải công việc tuần đang xem, tuần kế tiếp, roadmap và trạng thái xác nhận tuần.
+- Tạo/sửa yêu cầu tên hợp lệ và giờ 24 giờ. Nếu giờ kết thúc sớm hơn giờ bắt đầu, công việc kết thúc vào ngày hôm sau; hai giờ bằng nhau bị từ chối. Buổi được tự tính từ giờ bắt đầu.
+- Trùng lịch chỉ đưa ra xác nhận, không chặn lưu.
+- Đánh dấu hoàn thành yêu cầu nhập số phút thực tế. Nếu công việc có liên kết roadmap, trigger database chuyển node được liên kết sang trạng thái done.
+- Dời lịch tạo công việc mới ở trạng thái planned rồi chuyển công việc cũ sang rescheduled.
+- Sao chép tuần lưu tạm trong bộ nhớ trình duyệt; chỉ sao chép việc không cancelled/rescheduled, bản sao trở lại planned và không mang thời gian thực tế. Dán là thêm, không ghi đè.
+- Xác nhận tuần ghi tuần bắt đầu vào week_confirmations; Edge Function dùng bản ghi này để dừng nhắc lịch tuần sau.
 
-Mô hình dữ liệu
+Lịch tháng/năm và sự kiện
+- Hiển thị sự kiện cả ngày cùng công việc có giờ trong lịch tháng; lịch năm đánh dấu ngày có mục.
+- Có thể thêm nhanh, sửa hoặc xóa sự kiện; ngày nhắc trước là 2 hoặc 3 ngày.
 
-Dữ liệu chia thành các bảng theo chức năng. Mỗi bảng có khóa chính và thời gian tạo.
+Roadmap
+- Cây nội dung gồm project, course, chapter và lesson.
+- Tiến độ tính theo node lá; skipped không được tính. Hoàn thành công việc gắn roadmap sẽ đánh dấu node tương ứng là done. Không có trigger đồng bộ ngược khi node roadmap tự được đánh dấu done.
 
-| Bảng | Nội dung chính |
-| weekly_tasks | Ngày, giờ bắt đầu, giờ dự kiến kết thúc, buổi, roadmap_node_id (có thể trống), trạng thái, ghi chú |
-| events | Ngày, tên sự kiện, ghi chú, số ngày nhắc trước (2 hoặc 3) |
-| roadmap_nodes | parent_id để tạo cây, loại (dự án, khóa học, bài học), tên, thời gian ước tính, trạng thái, thứ tự |
-| notes, folders | Nội dung ghi chú, thư mục, ghim, thời gian sửa |
-| weekly_reports | Bản chụp báo cáo mỗi tuần, không đổi khi dữ liệu gốc thay đổi |
-| reminder_settings | Giờ nhắc lên lịch tuần, số lần nhắc lại, giờ tổng hợp buổi sáng |
-| push_subscriptions | Thông tin đăng ký nhận thông báo của từng thiết bị |
+Ghi chú
+- Dữ liệu ghi chú và thư mục được lưu trên Supabase.
+- Hỗ trợ tìm kiếm, lọc thư mục, ghim và một số cú pháp Markdown. Nội dung tự lưu sau 650 ms; các thao tác rời ghi chú cố gắng lưu phần còn chờ trước.
+- Không có IndexedDB hoặc lưu ghi chú offline trong source hiện tại.
 
-Buổi được tính từ giờ bắt đầu: sáng, trưa, chiều, tối, đêm. Người dùng có thể đổi thủ công. Trạng thái công việc gồm Đã lên lịch, Đang làm, Xong, Chờ xác nhận, Dời và Bỏ lỡ. Tách "Chờ xác nhận" khỏi "Bỏ lỡ" để không ghi sai khi chỉ quên bấm.
+Báo cáo
+- Tuần hiện tại lấy dữ liệu trực tiếp qua RPC cho tới khi có snapshot.
+- Người dùng có thể chốt thủ công; snapshot giữa tuần được xác nhận là tạm thời.
+- Backend cũng tạo snapshot theo report_day/report_time nếu chưa có. Công tắc report_enabled chỉ tắt/bật thông báo, không ngăn tạo snapshot tự động.
+- weekly_reports là dữ liệu snapshot không cho client cập nhật/xóa. Nhận xét được lưu riêng trong weekly_report_reflections.
+- Báo cáo tính thời lượng kiểu time theo vòng 24 giờ; Edge Function gửi nhắc tại đúng thời điểm kết thúc, kể cả qua nửa đêm.
 
-Luồng hoạt động chính
+Cài đặt và thông báo
+- Cài đặt gồm lịch nhắc tuần, tổng hợp sáng, nhắc sự kiện, nhắc kết thúc việc, nhắc lại, tổng kết tối và báo cáo tuần.
+- Người dùng cấp quyền Web Push và tạo subscription riêng cho thiết bị. Trên iPhone cần phiên bản iOS hỗ trợ Web Push và mở app từ biểu tượng Màn hình chính.
+- pg_cron gọi Edge Function mỗi 5 phút. Function xác thực x-cron-secret, tính giờ theo Asia/Ho_Chi_Minh và xử lý bảy loại tác vụ: nhắc lên lịch tuần, tổng hợp sáng, nhắc sự kiện, đổi công việc quá giờ thành awaiting_confirm, nhắc lại một lần, tổng kết tối và tạo báo cáo tuần.
+- Service worker cache app shell cùng origin và hiển thị push. Dữ liệu Supabase và module Supabase từ CDN cần kết nối mạng; cache giao diện không phải chế độ offline đầy đủ.
 
-Bốn luồng chạy độc lập nhưng dùng chung dữ liệu.
+DỮ LIỆU VÀ BẢO MẬT
 
-1. Nhắc lên lịch tuần: đến giờ đã đặt vào cuối tuần, app kiểm tra tuần sau đã được xác nhận chưa. Nếu chưa, app gửi thông báo và lặp lại theo khoảng đã chọn. Bấm "Đã lên lịch tuần sau" để dừng các lần nhắc.
-2. Nhắc sự kiện: mỗi sáng, app tìm các sự kiện có ngày nằm trong khoảng từ D − N đến D rồi gửi một thông báo cho mỗi sự kiện.
-3. Công việc quá giờ: khi đến giờ kết thúc dự kiến mà chưa xác nhận, app hỏi lại. Sau 30 phút không trả lời, công việc chuyển sang Chờ xác nhận.
-4. Báo cáo cuối tuần: vào giờ đã đặt, app tính số liệu tuần vừa qua và lưu thành một bản chụp.
+Các bảng nghiệp vụ chính: weekly_tasks, events, roadmap_nodes, folders, notes, reminder_settings, week_confirmations, weekly_reports, weekly_report_reflections, push_subscriptions và reminder_log. RLS giới hạn dữ liệu theo auth.uid(); reminder_log chỉ dành cho backend service role.
 
-Khi thêm công việc, app hiển thị thẻ xem trước trên lưới. Nếu thẻ trùng giờ với việc khác, thẻ chuyển sang màu đỏ.
+Frontend chỉ dùng Supabase URL, publishable key và public VAPID key. Service role key, VAPID private key và CRON_SECRET phải được cấu hình trong môi trường server/Supabase secrets, không đưa vào frontend.
 
-Thông báo và lịch nhắc
+MIGRATION VÀ TRIỂN KHAI
 
-Mỗi loại thông báo có một thời điểm và một nội dung cố định.
+Áp dụng migrations 001–012 theo thứ tự trong Supabase. Không sửa file migration đã chạy; thay đổi schema mới cần migration mới. Dùng README.md để làm theo các bước tạo project, cấu hình Vault/secrets, deploy Edge Function và chạy app qua HTTPS.
 
-| Loại | Thời điểm | Nội dung |
-| Lên lịch tuần | Giờ đã đặt vào cuối tuần, lặp lại theo khoảng đã chọn | Nhắc xác nhận lịch tuần sau |
-| Sự kiện | Mỗi ngày trong khoảng nhắc, vào giờ đã đặt | Tên sự kiện và ghi chú |
-| Đến giờ việc | Giờ kết thúc dự kiến | Hỏi việc đã xong chưa |
-| Nhắc lại việc | 30 phút sau | Hỏi lại một lần |
-| Tổng hợp buổi sáng | Giờ đã đặt | Việc và sự kiện trong ngày |
-| Tổng hợp buổi tối | 21:00 | Các việc đang chờ xác nhận |
-| Báo cáo cuối tuần | Chủ nhật, giờ đã đặt | Một dòng tóm tắt, bấm để mở báo cáo |
+Source code không xác nhận được trạng thái migrations, cron, secrets, Edge Function hoặc hosting đã triển khai trên project thật hay chưa. Cần kiểm tra trực tiếp trong Supabase và hosting.
 
-Web Push chỉ hoạt động sau khi app được thêm vào màn hình chính trên iPhone và người dùng bật thông báo. Trên iPhone, nút hành động trong thông báo có thể không hiện, nên bấm vào thông báo sẽ mở thẳng màn hình xác nhận.
+GIỚI HẠN VÀ KIỂM THỬ
 
-Roadmap, báo cáo và ghi chú
-
-- Roadmap: cấu trúc dự án, khóa học, chương và bài học. Tiến độ tổng thể là số bài đã xong trên tổng số bài. Việc ngoài roadmap không ảnh hưởng đến con số này.
-- Liên kết: mỗi công việc trong tuần có thể gắn một bài học. Bài học chỉ chuyển sang Xong khi công việc liên kết được đánh dấu Xong.
-- Báo cáo cuối tuần: gồm tỷ lệ việc hoàn thành, giờ thực tế so với dự kiến, tiến độ roadmap và các việc bỏ lỡ. Báo cáo được lưu thành một bản chụp.
-- Ghi chú: giao diện kiểu Apple Notes, gồm thư mục bên trái, danh sách ghi chú ở giữa và nội dung bên phải. Có ghim, tìm kiếm, checklist và sắp xếp theo thời gian sửa. Ghi chú vẫn mở được khi offline nhờ IndexedDB.
-
-Tài nguyên sử dụng
-
-Toàn bộ tài nguyên dùng được miễn phí cho một người dùng.
-
-| Tài nguyên | Vai trò | Ghi chú |
-| Supabase | Database Postgres, Auth, Realtime, Edge Functions, pg_cron | Gói miễn phí, tối đa 2 project hoạt động, tạm dừng sau khoảng 7 ngày không hoạt động |
-| GitHub Pages, Netlify hoặc Vercel | Host PWA qua HTTPS | Gói miễn phí đủ cho một người dùng. Kiểm tra điều kiện với repo riêng |
-| Thư viện web-push | Gửi Web Push từ Edge Function | Mã nguồn mở, cần khóa VAPID |
-| Node.js | Tạo khóa VAPID, chạy Supabase CLI | Miễn phí |
-| Supabase CLI | Triển khai Edge Function | Miễn phí |
-| Service Worker | Nhận và hiển thị thông báo khi app đóng | Có sẵn trong trình duyệt |
-| IndexedDB | Lưu bản sao offline trên thiết bị | Có sẵn trong trình duyệt |
-| Tiptap hoặc editor Markdown | Soạn ghi chú dạng rich text | Mã nguồn mở |
-
-Giới hạn gói miễn phí có thể thay đổi. Kiểm tra trên trang chính thức trước khi triển khai.
-
-Giới hạn và chi phí
-
-Chi phí là 0 đồng nếu chỉ dùng cho một người và lượng dữ liệu nhỏ.
-
-- Thông báo khi đóng app chỉ hoạt động trên iOS 16.4 trở lên, và sau khi app đã được thêm vào màn hình chính.
-- Độ trễ thông báo khi app đóng là vài giây đến vài phút. Apple có thể gom hoặc trì hoãn, và chế độ Focus sẽ ẩn thông báo.
-- Không có quyền truy cập file hệ thống, Bluetooth hay chạy nền như app native.
-- Project Supabase miễn phí tạm dừng sau khoảng 7 ngày không hoạt động. Cần một lịch gọi API hằng tuần nếu dùng ít.
-- Không có thông báo native miễn phí trên iOS, vì APNs cần tài khoản Apple Developer trả phí khoảng 99 USD mỗi năm.
-
-Lộ trình triển khai
-
-1. Nền tảng: tạo project Supabase, các bảng dữ liệu, đăng nhập bằng email, khóa VAPID và khung PWA chạy được trên iPhone và Windows.
-2. Lịch tuần: lưới theo buổi, thêm, sửa, xóa công việc, kiểm tra trùng giờ và tự tính buổi.
-3. Thông báo: Web Push, nhắc lên lịch tuần, tổng hợp buổi sáng và nhắc công việc quá giờ.
-4. Lịch tháng và năm: sự kiện, nhắc trước 2–3 ngày và nhắc mỗi ngày trong khoảng đó.
-5. Ghi chú: thư mục, ghim, checklist, tìm kiếm và dùng được offline.
-6. Roadmap: cây dự án, khóa học, bài học, liên kết với công việc và tiến độ theo số bài.
-7. Báo cáo cuối tuần: tổng hợp tuần, so sánh với tuần trước.
-
-Bước 3 phụ thuộc nhiều vào hành vi của Apple, nên nên thử với iPhone thật ngay sau bước 1.
+- Dữ liệu, xác thực và hoạt động CRUD cần mạng.
+- Công việc không tự chuyển sang missed; Edge Function chỉ chuyển việc quá giờ sang awaiting_confirm.
+- Web Push có thể bị trình duyệt/hệ điều hành trì hoãn; nút thử trong cài đặt chỉ kiểm tra thông báo cục bộ.
+- Chạy unit tests hiện có từ thư mục gốc bằng: node --test
+- Hiện chưa có kiểm thử end-to-end cho Auth, truy vấn database, Realtime hoặc Edge Function.

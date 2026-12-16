@@ -4,15 +4,16 @@ import {
   isWeekConfirmed, confirmWeek,
 } from '../db.js';
 import {
-  h, field, openModal, closeModal, toast, fail, calendarPicker, roadmapPicker, confirmDialog, promptDialog,
+  h, field, openModal, closeModal, toast, fail, calendarPicker, roadmapPicker, selectPicker, confirmDialog, promptDialog,
 } from '../ui.js';
 import {
   PARTS, WEEKDAYS, toISODate, fromISODate, addDays, mondayOf, weekDays,
-  timeToMin, minToTime, isValidTime24, normalizeTimeInput, partOfDay, partLabel, overlapsRange, freeGaps,
+  timeToMin, minToTime, durationMinutesBetween, isValidTime24, normalizeTimeInput,
+  partOfDay, partLabel, overlapsRange, freeGaps,
   fmtRange, fmtShort,
 } from '../utils/time.js';
 import { indexById } from '../utils/roadmap.js';
-import { copyTasksToWeek, taskSegmentsByPart } from '../utils/week-planner.js';
+import { copyTasksToWeek, taskSegmentsByPart, taskTimeRange } from '../utils/week-planner.js';
 
 const STATUS_LABEL = {
   planned: 'Đã lên lịch', 
@@ -40,8 +41,6 @@ let selectedTaskId = null;
 let roadmapCache = null;
 const taskRangeCache = new Map();
 const confirmationCache = new Map();
-let viewTasks = [];
-let viewTaskRange = null;
 let weekCopyBuffer = null;
 let weekCopyPasting = false;
 
@@ -61,8 +60,6 @@ export async function render(container) {
   roadmapCache = null;
   taskRangeCache.clear();
   confirmationCache.clear();
-  viewTasks = [];
-  viewTaskRange = null;
   await paint();
 }
 
@@ -114,9 +111,6 @@ function invalidateTaskCache(dates) {
       taskRangeCache.delete(key);
     }
   }
-  if (viewTaskRange && changedDates.some((date) => date >= viewTaskRange.from && date <= viewTaskRange.to)) {
-    viewTaskRange = null;
-  }
 }
 
 function weekBounds() {
@@ -135,11 +129,13 @@ async function paint() {
   const version = ++renderVersion;
   const days = weekDays(monday);
   const { from, to } = weekBounds();
+  const previousDate = toISODate(addDays(monday, -1));
   const nextMonday = toISODate(addDays(monday, 7));
   const nextTo = toISODate(addDays(monday, 13));
 
-  const [tasks, nextTasks, nodes, currentConfirmed, nextConfirmed] = await Promise.all([
+  const [tasks, previousTasks, nextTasks, nodes, currentConfirmed, nextConfirmed] = await Promise.all([
     loadTaskRange(from, to),
+    loadTaskRange(previousDate, previousDate),
     loadTaskRange(nextMonday, nextTo),
     getRoadmap(),
     weekCopyBuffer ? loadConfirmation(from) : Promise.resolve(false),
@@ -147,12 +143,10 @@ async function paint() {
   ]);
 
   if (version !== renderVersion) return;
-  viewTasks = tasks.filter((task) => task.status !== 'cancelled');
-  viewTaskRange = { from, to };
   container.replaceChildren(
     navBar(days),
     planBar(from, nextMonday, nextConfirmed, tasks, nextTasks, currentConfirmed),
-    grid(days, tasks, nodes.byId),
+    grid(days, tasks, nodes.byId, [...previousTasks, ...tasks, ...nextTasks]),
   );
 }
 
@@ -304,36 +298,25 @@ async function pasteWeek(targetTasks, targetMonday, confirmed) {
   }
 }
 
-function toRange(t) {
-  return { start: timeToMin(t.start_time), end: timeToMin(t.end_time) };
-}
-
 function findConflicts(list) {
-  const byDay = new Map();
-  for (const task of list) {
-    const group = byDay.get(task.task_date) ?? [];
-    group.push({ id: task.id, ...toRange(task) });
-    byDay.set(task.task_date, group);
-  }
-
   const ids = new Set();
-  for (const group of byDay.values()) {
-    group.sort((a, b) => a.start - b.start);
-    for (let i = 0; i < group.length; i += 1) {
-      for (let j = i + 1; j < group.length && group[j].start < group[i].end; j += 1) {
-        ids.add(group[i].id);
-        ids.add(group[j].id);
-      }
+  const ranges = list.map((task) => ({ id: task.id, ...taskTimeRange(task) }))
+    .sort((a, b) => a.start - b.start);
+  for (let i = 0; i < ranges.length; i += 1) {
+    for (let j = i + 1; j < ranges.length && ranges[j].start < ranges[i].end; j += 1) {
+      if (!overlapsRange(ranges[i], ranges[j])) continue;
+      ids.add(ranges[i].id);
+      ids.add(ranges[j].id);
     }
   }
   return ids;
 }
 
-function grid(days, tasks, titles) {
+function grid(days, tasks, titles, conflictTasks = tasks) {
   const active = tasks.filter((t) => t.status !== 'cancelled');
   const selectedTask = active.find((t) => t.id === selectedTaskId);
   if (!selectedTask) selectedTaskId = null;
-  const conflicts = findConflicts(active);
+  const conflicts = findConflicts(conflictTasks.filter((t) => t.status !== 'cancelled'));
   const dayKeys = days.map(toISODate);
   const itemsByDay = new Map(dayKeys.map((key) => [key, []]));
   for (const task of active) {
@@ -401,7 +384,7 @@ function clearTaskSelection() {
 function taskDetailPanel(task, titles) {
   const date = fromISODate(task.task_date);
   const roadmapTitle = task.roadmap_node_id ? titles.get(task.roadmap_node_id)?.title : null;
-  const durationMinutes = timeToMin(task.end_time) - timeToMin(task.start_time);
+  const durationMinutes = durationMinutesBetween(task.start_time, task.end_time);
   const durationParts = [
     durationMinutes > 0 && Math.floor(durationMinutes / 60)
       ? `${Math.floor(durationMinutes / 60)} giờ`
@@ -411,6 +394,9 @@ function taskDetailPanel(task, titles) {
       : null,
   ].filter(Boolean);
   const duration = durationMinutes > 0 ? durationParts.join(' ') : null;
+  const durationLabel = duration
+    ? `${duration}${task.end_time < task.start_time ? ' · qua ngày hôm sau' : ''}`
+    : null;
   const notes = task.notes?.trim();
   const activeStatus = (status) => task.status === status;
 
@@ -442,7 +428,7 @@ function taskDetailPanel(task, titles) {
       h('span', { class: 'task-detail-chip task-detail-date' }, `${WEEKDAYS[(date.getDay() + 6) % 7]} · ${fmtShort(date)}`),
       h('span', { class: 'task-detail-chip task-detail-time' },
         fmtRange(task.start_time, task.end_time),
-        duration ? h('small', {}, duration) : null,
+        durationLabel ? h('small', {}, durationLabel) : null,
       ),
       h('span', { class: `task-detail-chip task-detail-status status-${task.status}` },
         STATUS_LABEL[task.status] ?? task.status,
@@ -553,15 +539,18 @@ function cell(dayKey, part, partIndex, items, conflicts, titles) {
 }
 
 function gapButton(dayKey, gap, className = 'gap') {
+  const dayOffset = Math.floor(gap.start / 1440);
+  const taskDate = toISODate(addDays(fromISODate(dayKey), dayOffset));
+  const start = minToTime(gap.start);
   return h('button', {
     class: className,
     type: 'button',
-    title: `Thêm việc ${minToTime(gap.start)}–${minToTime(gap.end)}`,
+    title: `Thêm việc ${start}–${minToTime(gap.end)}`,
     onclick: (e) => {
       e.stopPropagation();
-      openTaskForm({ date: dayKey, start: minToTime(gap.start) });
+      openTaskForm({ date: taskDate, start });
     },
-  }, `+ ${minToTime(gap.start)}–${minToTime(gap.end)}`);
+  }, `+ ${start}–${minToTime(gap.end)}`);
 }
 
 function applyRowHeights(table) {
@@ -619,7 +608,9 @@ function buildPayload(f, originalTask = null) {
   if (!isValidTime24(start) || !isValidTime24(end)) {
     throw new Error('Nhập giờ theo định dạng 24 giờ HH:mm, ví dụ 07:00.');
   }
-  if (end <= start) throw new Error('Giờ kết thúc phải sau giờ bắt đầu.');
+  if (end === start) {
+    throw new Error('Giờ kết thúc phải khác giờ bắt đầu; giờ sớm hơn được hiểu là ngày hôm sau.');
+  }
   return {
     task_date: f.date.value,
     start_time: start,
@@ -672,6 +663,12 @@ async function openTaskForm({ task = null, date, start, mode = 'edit' } = {}) {
     }
   }
   const { byId, nodes: roadmapNodes } = nodes;
+  const categoryPicker = selectPicker({
+    value: task?.category ?? 'other',
+    options: CATEGORY_LABEL,
+    fallbackValue: 'other',
+    label: 'Nhóm việc',
+  });
   const startValue = (task?.start_time ?? start ?? '08:00').slice(0, 5);
   const endValue = (task?.end_time ?? minToTime(timeToMin(startValue) + 60)).slice(0, 5);
 
@@ -684,12 +681,7 @@ async function openTaskForm({ task = null, date, start, mode = 'edit' } = {}) {
     end: timeInput(endValue, 'Kết thúc dự kiến'),
     ...(mode === 'reschedule' ? {} : {
       title: h('input', { type: 'text', placeholder: 'Tên công việc', value: task?.title ?? '', required: true }),
-      category: h('select', {},
-        Object.entries(CATEGORY_LABEL).map(([value, label]) => h('option', {
-          value,
-          selected: (task?.category ?? 'other') === value ? true : null,
-        }, label)),
-      ),
+      category: categoryPicker.input,
       roadmap: roadmapPicker(roadmapNodes, task?.roadmap_node_id ?? ''),
       notes: h('textarea', { class: 'task-notes', rows: 2 }, task?.notes ?? ''),
     }),
@@ -711,9 +703,13 @@ async function openTaskForm({ task = null, date, start, mode = 'edit' } = {}) {
     const part = isValidTime24(f.start.value)
       ? partLabel(partOfDay(f.start.value))
       : '—';
-    f.part.textContent = `Buổi: ${part}`;
+    const overnight = isValidTime24(f.start.value)
+      && isValidTime24(f.end.value)
+      && f.end.value < f.start.value;
+    f.part.textContent = overnight ? 'Qua ngày' : `Buổi: ${part}`;
   };
   f.start.addEventListener('input', updatePart);
+  f.end.addEventListener('input', updatePart);
   updatePart();
 
   let saving = false;
@@ -727,15 +723,15 @@ async function openTaskForm({ task = null, date, start, mode = 'edit' } = {}) {
     submitBtn.disabled = true;
     try {
       const payload = buildPayload(f, mode === 'reschedule' ? task : null);
-      const { from, to } = weekBounds();
-      const rangeMatches = viewTaskRange?.from === from && viewTaskRange?.to === to;
-      const others = payload.task_date >= from && payload.task_date <= to && rangeMatches
-        ? viewTasks.filter((candidate) => candidate.task_date === payload.task_date)
-        : await listTasks(payload.task_date, payload.task_date);
-      const range = { start: timeToMin(payload.start_time), end: timeToMin(payload.end_time) };
+      const taskDate = fromISODate(payload.task_date);
+      const others = await listTasks(
+        toISODate(addDays(taskDate, -1)),
+        toISODate(addDays(taskDate, 1)),
+      );
+      const range = taskTimeRange(payload);
       const clash = others.filter((o) => o.id !== task?.id
         && o.status !== 'cancelled'
-        && overlapsRange(toRange(o), range));
+        && overlapsRange(taskTimeRange(o), range));
       if (clash.length && !await confirmDialog(
         `Trùng giờ với: ${clash.map((c) => c.title).join(', ')}. Vẫn lưu?`,
         { confirmLabel: 'Vẫn lưu' },
@@ -799,7 +795,10 @@ async function openTaskForm({ task = null, date, start, mode = 'edit' } = {}) {
       ),
     ),
     mode === 'reschedule' ? null : field('Công việc', f.title),
-    mode === 'reschedule' ? null : field('Nhóm việc', f.category),
+    mode === 'reschedule' ? null : h('div', { class: 'category-field' },
+      h('span', {}, 'Nhóm việc'),
+      categoryPicker.control,
+    ),
     mode === 'reschedule' ? null : h('div', { class: 'roadmap-field' },
       h('span', {}, 'Thuộc roadmap'),
       f.roadmap,

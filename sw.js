@@ -1,5 +1,5 @@
 // Service worker: cache app shell để mở nhanh, nhận và hiển thị Web Push.
-const CACHE = 'tm-v54';
+const CACHE = 'tm-v73';
 
 const ASSETS = [
   './',

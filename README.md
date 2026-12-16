@@ -43,7 +43,9 @@ time-manager/
     │   ├── 007_reminder_switches.sql       # Công tắc cho từng loại nhắc
     │   ├── 008_report_enhancements.sql     # So sánh, phân bổ, nhận xét báo cáo
     │   ├── 009_theme_preference.sql        # Lưu giao diện theo tài khoản
-    │   └── 010_sync_roadmap_task_completion.sql # Đồng bộ hoàn thành công việc với roadmap
+    │   ├── 010_sync_roadmap_task_completion.sql # Đồng bộ hoàn thành công việc với roadmap
+    │   ├── 011_wrap_weekly_task_duration.sql # Tính thời lượng báo cáo qua nửa đêm
+    │   └── 012_allow_overnight_tasks.sql # Cho phép công việc kéo dài qua nửa đêm
     └── functions/
         └── send-reminders/
             └── index.ts        # Tính và gửi tất cả thông báo
@@ -71,6 +73,8 @@ time-manager/
 11. Chạy `supabase/migrations/008_report_enhancements.sql` để bổ sung phân tích và nhận xét báo cáo.
 12. Chạy `supabase/migrations/009_theme_preference.sql` để lưu và đồng bộ giao diện trên các thiết bị.
 13. Chạy `supabase/migrations/010_sync_roadmap_task_completion.sql` để tự hoàn thành mục roadmap khi công việc liên kết được đánh dấu xong.
+14. Chạy `supabase/migrations/011_wrap_weekly_task_duration.sql` để tính thời lượng báo cáo đúng với cột `time`, kể cả khoảng qua nửa đêm.
+15. Chạy `supabase/migrations/012_allow_overnight_tasks.sql` để cho phép công việc kết thúc vào ngày hôm sau.
 
 Nếu `001_init.sql` và `002_cron.sql` đã được chạy trước đó, **không chạy lại**; chỉ chạy các migration còn thiếu theo thứ tự, mỗi file một lần.
 Nếu chạy `008` bị lỗi giữa chừng, có thể chạy lại toàn bộ file đã cập nhật; các constraint, bảng, trigger và policy đã có sẽ được xử lý an toàn.
@@ -116,26 +120,26 @@ Sau khi cập nhật mã Edge Function hoặc áp dụng migration `007_reminder
 
 1. Mở URL của app trong Safari.
 2. Chia sẻ → **Thêm vào Màn hình chính**. Mở app từ icon đó.
-3. Đăng nhập bằng email (nhận link qua email).
+3. Đăng nhập bằng email và mật khẩu, hoặc yêu cầu gửi magic link qua email.
 4. Vào *Cài đặt* → **Bật thông báo**, rồi chấp nhận quyền thông báo.
 
-Trên Windows: mở URL bằng Chrome hoặc Edge, đăng nhập, bật thông báo.
+Trên Windows: mở URL bằng Chrome hoặc Edge, đăng nhập bằng mật khẩu hoặc magic link, rồi bật thông báo nếu cần.
 
 ## Ghi chú kỹ thuật
 
 - **Múi giờ:** Edge Function tính lịch theo `Asia/Ho_Chi_Minh` (cố định trong `index.ts`). Giao diện hiển thị theo múi giờ của thiết bị.
-- **Trùng lịch:** chỉ cảnh báo khi lưu, không chặn. Công việc qua nửa đêm chưa được hỗ trợ, giờ kết thúc phải sau giờ bắt đầu cùng ngày.
+- **Trùng lịch:** chỉ cảnh báo khi lưu, không chặn. Nếu giờ kết thúc sớm hơn giờ bắt đầu, công việc kết thúc vào ngày hôm sau; giờ kết thúc không được trùng giờ bắt đầu.
+- Báo cáo và nhắc việc tính đúng thời điểm kết thúc của công việc qua nửa đêm.
 - **Nhóm việc:** lịch tuần phân màu theo Học tập, Công việc, Gia đình, Roadmap hoặc Khác. Sau khi áp dụng migration `006_task_categories.sql`, chọn nhóm trong form công việc.
 - **Báo cáo:** tuần hiện tại hiển thị trực tiếp đến khi người dùng chốt; `weekly_reports` sau khi tạo là snapshot bất biến. Nhận xét được lưu riêng trong `weekly_report_reflections`. So sánh tuần trước, phân bổ nhóm việc và chi tiết theo buổi bắt đầu sau migration `008_report_enhancements.sql`.
 - **Offline:** service worker cache giao diện. Dữ liệu cần mạng. Thư viện Supabase tải từ esm.sh nên lần đầu cần mạng.
 - **Bảo mật:** RLS bật trên mọi bảng. Edge Function dùng service role và chỉ chạy khi có đúng `x-cron-secret`. Không đưa service role key vào frontend.
 - **Gói miễn phí Supabase:** project tạm dừng sau khoảng 7 ngày không hoạt động. Lịch cron gọi function mỗi 5 phút, thường đủ để giữ project hoạt động. Hãy kiểm tra lại giới hạn trên trang chính thức.
 
-## Thứ tự phát triển đề xuất
+## Luồng hoạt động hiện tại
 
-1. Đăng nhập, lịch tuần, thêm/sửa/xóa công việc.
-2. Thông báo: nhắc lên lịch tuần, tổng hợp buổi sáng, nhắc khi quá giờ.
-3. Lịch tháng/năm và nhắc sự kiện.
-4. Ghi chú.
-5. Roadmap và liên kết với công việc tuần.
-6. Báo cáo cuối tuần.
+1. Ứng dụng khởi động từ `index.html`, kiểm tra phiên Supabase và yêu cầu đăng nhập bằng email/mật khẩu hoặc magic link.
+2. Sau đăng nhập, người dùng được đưa đến view theo `?view=` (mặc định là lịch tuần). Dữ liệu được đọc/ghi qua Supabase; Realtime tự làm mới lịch tuần, sự kiện và roadmap.
+3. Công việc hoàn thành có thể đồng bộ trạng thái sang node Roadmap được liên kết. Công việc quá giờ được Edge Function chuyển sang trạng thái chờ xác nhận.
+4. `pg_cron` gọi Edge Function mỗi 5 phút để chạy các nhắc việc và tạo snapshot báo cáo tuần; Web Push chuyển thông báo đến thiết bị đã đăng ký.
+5. Chi tiết các nhánh xử lý, dữ liệu và giới hạn offline được ghi trong [process.md](./process.md).
